@@ -1,0 +1,62 @@
+.mil-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  color: white;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.mil-error {
+  position: fixed;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 99999;
+
+  background: #c62828;
+  color: white;
+  padding: 10px 16px;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+}
+
+.mil-panel {
+  position: absolute;
+  top: 20px;
+  left: 60px;
+  z-index: 9999;
+
+  background: rgba(255,255,255,0.9);
+  padding: 10px;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+
+  width: 80vw;
+}
+
+.mil-panel__title {
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.mil-btn {
+  margin: 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #555;
+  background: #eee;
+  color: #000;
+  cursor: pointer;
+}
+
+.mil-btn--active {
+  background: #c62828;
+  color: #fff;
+}
