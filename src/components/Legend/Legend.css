@@ -1,0 +1,35 @@
+.legend {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 9999;
+
+  width: 320px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
+
+  color: #111827;
+}
+
+.legend__title {
+  font-size: 18px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.legend__line {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 16px;
+}
+
+.legend__key {
+  font-weight: 800;
+}
+
+.legend__value {
+  font-weight: 500;
+}

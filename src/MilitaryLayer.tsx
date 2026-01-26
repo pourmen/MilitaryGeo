@@ -1,14 +1,14 @@
 // ---- IMPORTY ----
-// Dokumentacja React hooków: https://react.dev/reference/react
-import { useEffect, useState, useRef } from "react";
-// Dokumentacja react-leaflet:
-// https://react-leaflet.js.org/docs/start-introduction
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GeoJSON, useMap } from "react-leaflet";
-// Dokumentacja Axios: https://axios-http.com/docs/intro
 import axios from "axios";
-// Dokumentacja osmtogeojson: https://github.com/tyrasd/osmtogeojson
 import osmtogeojson from "osmtogeojson";
 import L from "leaflet";
+
+import Legend from "./components/Legend/Legend";
+import StyleControls from "./components/StyleControls/StyleControls";
+import type { LayerStyle } from "./components/StyleControls/StyleControls";
+import "./MilitaryLayer.css";
 
 // ---- TYPY ----
 type MilitaryType =
@@ -23,8 +23,6 @@ type MilitaryType =
   | "shelter"
   | "bunker";
 
-// TODO: Poczytaj o GeoJSON: https://geojson.org/
-// Typ danych GeoJSON
 type GeoJSONData = GeoJSON.FeatureCollection;
 
 // ---- LISTA TYPÓW ----
@@ -57,185 +55,211 @@ const MILITARY_LABELS: Record<MilitaryType, string> = {
 
 // ---- KOMPONENT MilitaryOSMLayer ----
 export default function MilitaryOSMLayer() {
-  // TODO: Zmień domyślny typ na bazę morską i sprawdź efekt
-  const [militaryType, setMilitaryType] =
-    useState<MilitaryType>("naval_base");
+  const [militaryType, setMilitaryType] = useState<MilitaryType>("naval_base");
 
-  // TODO: Dodaj typowanie dla danych (GeoJSONData | null)
-  const [data, setData] = useState<GeoJSONData | null>(null);
+  // tryb: jedna warstwa vs wszystkie naraz
+  const [showAll, setShowAll] = useState(false);
 
-  // TODO: Dodaj obsługę błędów w UI (np. komunikat "Nie udało się pobrać danych")
+  // dane:
+  // - gdy showAll=false: trzymamy "singleData"
+  // - gdy showAll=true: trzymamy mapę type -> data
+  const [singleData, setSingleData] = useState<GeoJSONData | null>(null);
+  const [dataByType, setDataByType] = useState<Record<MilitaryType, GeoJSONData | null>>(() => {
+    const initial = {} as Record<MilitaryType, GeoJSONData | null>;
+    MILITARY_TYPES.forEach((t) => (initial[t] = null));
+    return initial;
+  });
+
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [loading, setLoading] = useState<boolean>(false);
+  // styl warstwy (sterowany z UI)
+  const [layerStyle, setLayerStyle] = useState<LayerStyle>({
+    color: "#ff0000",
+    weight: 6,
+    fillOpacity: 0.45,
+  });
 
-  // TODO: Sprawdź w dokumentacji Leaflet co można zrobić z ref:
-  // https://leafletjs.com/reference.html#geojson
+  // ref do GeoJSON (dla trybu pojedynczego dopasujemy bounds)
   const layerRef = useRef<L.GeoJSON | null>(null);
-
   const map = useMap();
 
   // ---- FUNKCJA POBIERANIA DANYCH ----
   const fetchData = async (type: MilitaryType) => {
-    // TODO Wyświetl loader
-    setLoading(true);
-    setData(null);
-    setError(null);
-
-    // TODO: Zmień kraj z PL na DE (Niemcy) i sprawdź różnicę
     const query = `
       [out:json][timeout:60];
-      area["ISO3166-1"="BY"]->.a;
+      area["ISO3166-1"="PL"]->.a;
       (
         way["military"="${type}"](area.a);
         relation["military"="${type}"](area.a);
       );
       out geom;
     `;
-
     const requestUrl =
       "https://overpass.kumi.systems/api/interpreter?data=" +
       encodeURIComponent(query);
 
-    try {
-      // const res = ... TODO Wykorzystaj axios w celu obsługi requestUrl
-      const res = await axios.get(requestUrl);
-
-      // TODO: Zbadaj strukturę danych res.data w konsoli
-      console.log(res.data);
-
-      // const geojson = ... Wykorzystaj bibliotekę osmtogeojson
-      const geojson = osmtogeojson(res.data) as GeoJSONData;
-
-      // TODO setData(geojson);
-      setData(geojson);
-    } catch (e) {
-      console.error("Błąd Overpass:", e);
-      // TODO: Dodaj setData(null) i komunikat błędu w UI
-      setData(null);
-      setError("Nie udało się pobrać danych");
-    } finally {
-      // TODO: Ukryj loader
-      setLoading(false);
-    }
+    const res = await axios.get(requestUrl);
+    console.log(type, res.data);
+    return osmtogeojson(res.data) as GeoJSONData;
   };
 
-  // ---- useEffect: pobieranie danych ----
+  // ---- POBIERANIE: SINGLE / ALL ----
   useEffect(() => {
-    fetchData(militaryType);
-  }, [militaryType]);
+    const run = async () => {
+      setLoading(true);
+      setError(null);
 
-  // ---- useEffect: dopasowanie widoku mapy ----
+      try {
+        if (!showAll) {
+          setSingleData(null);
+          const geo = await fetchData(militaryType);
+          setSingleData(geo);
+        } else {
+          // wszystkie warstwy naraz
+          // (prosto: Promise.all)
+          const entries = await Promise.all(
+            MILITARY_TYPES.map(async (t) => {
+              const geo = await fetchData(t);
+              return [t, geo] as const;
+            })
+          );
+
+          const next = {} as Record<MilitaryType, GeoJSONData | null>;
+          MILITARY_TYPES.forEach((t) => (next[t] = null));
+          entries.forEach(([t, geo]) => (next[t] = geo));
+          setDataByType(next);
+        }
+      } catch (e) {
+        console.error("Błąd Overpass:", e);
+        setError("Nie udało się pobrać danych");
+        setSingleData(null);
+        // w trybie all czyścimy mapę
+        setDataByType((prev) => {
+          const cleared = { ...prev };
+          MILITARY_TYPES.forEach((t) => (cleared[t] = null));
+          return cleared;
+        });
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    run();
+    // zależności: po zmianie typu (w single) lub showAll
+  }, [militaryType, showAll]);
+
+  // ---- Dopasowanie widoku mapy (tylko dla single) ----
   useEffect(() => {
-    if (!data || !layerRef.current) return;
+    if (showAll) return;
+    if (!singleData || !layerRef.current) return;
+
     const bounds = layerRef.current.getBounds();
     if (bounds.isValid()) {
-      // TODO: Zmień animate: true na false i sprawdź różnicę
       map.fitBounds(bounds, { animate: false });
     }
-  }, [data, map]);
+  }, [singleData, map, showAll]);
 
-  // ---- RENDER ----
+  // ---- Licznik do legendy ----
+  const legendLabel = useMemo(() => {
+    if (showAll) return "Wszystkie warstwy";
+    return MILITARY_LABELS[militaryType];
+  }, [showAll, militaryType]);
+
+  const legendCount = useMemo(() => {
+    if (!showAll) return singleData?.features?.length ?? 0;
+
+    // suma wszystkich features
+    return MILITARY_TYPES.reduce((sum, t) => {
+      const d = dataByType[t];
+      return sum + (d?.features?.length ?? 0);
+    }, 0);
+  }, [showAll, singleData, dataByType]);
+
+  // ---- Styl dla GeoJSON (z suwaków) ----
+  const geoJsonStyle = useMemo(
+    () => () => ({
+      color: layerStyle.color,
+      weight: layerStyle.weight,
+      opacity: 1,
+      fillColor: layerStyle.color,
+      fillOpacity: layerStyle.fillOpacity,
+    }),
+    [layerStyle]
+  );
+
   return (
     <>
       {/* ---- LOADER ---- */}
       {loading && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            width: "100vw",
-            height: "100vh",
-            background: "rgba(0,0,0,0.5)",
-            zIndex: 99999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "white",
-            fontSize: "24px",
-            fontWeight: "bold",
-          }}
-        >
-          Ładowanie: {MILITARY_LABELS[militaryType]}
+        <div className="mil-loader">
+          Ładowanie: {showAll ? "Wszystkie warstwy" : MILITARY_LABELS[militaryType]}
         </div>
       )}
 
       {/* ---- ERROR ---- */}
-      {error && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: "20px",
-            left: "50%",
-            transform: "translateX(-50%)",
-            background: "#c62828",
-            color: "white",
-            padding: "10px 16px",
-            borderRadius: "8px",
-            zIndex: 99999,
-          }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <div className="mil-error">{error}</div>}
 
-      {/* ---- PRZYCISKI ---- */}
-      <div
-        style={{
-          position: "absolute",
-          top: "20px",
-          left: "60px",
-          zIndex: 9999,
-          background: "rgba(255,255,255,0.9)",
-          padding: "10px",
-          borderRadius: "8px",
-          boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
-          width: "80vw",
-          // TODO Spraw aby ten panel nie zachodził na przyciski do zmiany skali
-        }}
-      >
-        <div style={{ fontWeight: "bold", marginBottom: "6px" }}>
-          Typ obiektu wojskowego:
-        </div>
+      {/* ---- PANEL PRZYCISKÓW ---- */}
+      <div className="mil-panel">
+        <div className="mil-panel__title">Typ obiektu wojskowego:</div>
 
-        {/* TODO: Dodaj tooltipy (podpowiedzi) do przycisków */}
         {MILITARY_TYPES.map((type) => (
           <button
             key={type}
             title={MILITARY_LABELS[type]}
-            onClick={() => setMilitaryType(type)}
-            style={{
-              margin: "4px",
-              padding: "6px 10px",
-              borderRadius: "6px",
-              border: "1px solid #555",
-              background: type === militaryType ? "#c62828" : "#eee",
-              color: type === militaryType ? "#fff" : "#000",
-              cursor: "pointer",
+            onClick={() => {
+              setShowAll(false);     // gdy klikniesz typ, wracasz do single
+              setMilitaryType(type);
             }}
+            className={
+              !showAll && type === militaryType
+                ? "mil-btn mil-btn--active"
+                : "mil-btn"
+            }
           >
             {MILITARY_LABELS[type] || type}
           </button>
         ))}
+
+        {/* ---- PRZYCISK: POKAŻ WSZYSTKIE ---- */}
+        <button
+          title="Pokaż wszystkie warstwy naraz"
+          onClick={() => setShowAll(true)}
+          className={showAll ? "mil-btn mil-btn--active" : "mil-btn"}
+        >
+          Pokaż wszystkie
+        </button>
       </div>
 
-      {/* ---- WARSTWA GEOJSON ---- */}
-      {data && (
+      {/* ---- LEGENDA ---- */}
+      <Legend label={legendLabel} count={legendCount} />
+
+      {/* ---- STYLE CONTROLS ---- */}
+      <StyleControls style={layerStyle} onChange={setLayerStyle} />
+
+      {/* ---- WARSTWY GEOJSON ---- */}
+      {!showAll && singleData && (
         <GeoJSON
           key={militaryType}
-          data={data}
+          data={singleData}
           ref={layerRef}
-          style={() => ({
-            // TODO: Zmień kolory i sprawdź efekt
-            color: "#ff0000",
-            weight: 6,
-            opacity: 1,
-            fillColor: "#ff0000",
-            fillOpacity: 0.45,
-          })}
+          style={geoJsonStyle}
         />
       )}
+
+      {showAll &&
+        MILITARY_TYPES.map((t) => {
+          const d = dataByType[t];
+          if (!d) return null;
+          return (
+            <GeoJSON
+              key={t}
+              data={d}
+              style={geoJsonStyle}
+            />
+          );
+        })}
     </>
   );
 }
